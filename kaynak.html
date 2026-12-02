@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Birlikte İzle</title>
+<style>
+:root{--bg:#14151a;--panel:#1d1f26;--panel2:#262932;--text:#eceef3;--muted:#9aa0ad;--accent:#7c6cff;--accent2:#5a4be0;--ok:#3ecf8e;--bad:#ff5d6c;--border:#30333d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input{font:inherit}
+button{border:0;border-radius:10px;padding:10px 16px;background:var(--panel2);color:var(--text);cursor:pointer;transition:background .15s}
+button:hover{background:#30343f}
+button.primary{background:var(--accent)}button.primary:hover{background:var(--accent2)}
+button.on{background:var(--ok);color:#0b1a12}
+button.off{background:var(--bad)}
+button:disabled{opacity:.45;cursor:not-allowed}
+input[type=text]{width:100%;padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);outline:none}
+input[type=text]:focus{border-color:var(--accent)}
+.hidden{display:none!important}
+/* giriş */
+#lobby{min-height:100%;display:flex;align-items:center;justify-content:center;padding:16px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:28px;width:100%;max-width:420px}
+.card h1{margin:0 0 4px;font-size:26px}
+.card p.sub{margin:0 0 22px;color:var(--muted)}
+.card label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+.or{text-align:center;color:var(--muted);margin:18px 0 4px;font-size:13px}
+#lobbyErr{color:var(--bad);margin-top:12px;min-height:1em}
+/* oda */
+#room{height:100%;display:grid;grid-template-columns:1fr 320px;grid-template-rows:auto 1fr auto}
+header{grid-column:1/3;display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--panel);flex-wrap:wrap}
+header .code{font-weight:700;letter-spacing:2px;background:var(--bg);padding:6px 10px;border-radius:8px}
+header .status{color:var(--muted);font-size:14px;display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.dot.ok{background:var(--ok)}.dot.wait{background:#f5b93b}
+header .spacer{flex:1}
+#stage{position:relative;background:#000;display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden}
+#stage video{width:100%;height:100%;object-fit:contain;background:#000}
+#placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:24px;gap:8px}
+#placeholder b{color:var(--text);font-size:18px}
+#stageLabel{position:absolute;left:12px;top:12px;background:#000a;padding:4px 10px;border-radius:8px;font-size:13px}
+#fsBtn{position:absolute;right:12px;top:12px;background:#000a}
+aside{border-left:1px solid var(--border);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.people{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.person{display:flex;align-items:center;gap:10px}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-weight:700;border:2px solid transparent;transition:border-color .1s}
+.avatar.talking{border-color:var(--ok)}
+.person .nm{flex:1}
+.person .tag{font-size:12px;color:var(--muted)}
+#chat{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.msg{background:var(--panel2);padding:7px 10px;border-radius:10px;word-wrap:break-word;max-width:90%}
+.msg.me{align-self:flex-end;background:var(--accent2)}
+.msg .who{font-size:12px;color:var(--muted)}.msg.me .who{color:#d9d4ff}
+.msg.sys{align-self:center;background:transparent;color:var(--muted);font-size:13px;text-align:center}
+#chatForm{display:flex;gap:6px;padding:10px;border-top:1px solid var(--border)}
+#chatForm button{padding:10px 12px}
+footer{grid-column:1/2;display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--border);background:var(--panel);flex-wrap:wrap}
+footer .vol{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px;margin-left:auto}
+details.help{padding:0 14px 12px;color:var(--muted);font-size:13px}
+details.help summary{cursor:pointer;color:var(--text);padding:8px 0}
+details.help li{margin-bottom:6px}
+@media (max-width:820px){
+  #room{grid-template-columns:1fr;grid-template-rows:auto minmax(220px,45vh) auto 1fr;height:auto;min-height:100%}
+  header{grid-column:1}
+  footer{grid-column:1}
+  aside{border-left:0;border-top:1px solid var(--border);min-height:320px}
+}
+</style>
+</head>
+<body>
+
+<div id="lobby">
+  <div class="card">
+    <h1>🍿 Birlikte İzle</h1>
+    <p class="sub">Sesli sohbet + ekran paylaşımı. Sadece ikimiz.</p>
+    <label for="name">Adın</label>
+    <input id="name" type="text" maxlength="20" placeholder="Örn. Eren" autocomplete="off">
+    <div style="margin-top:16px"><button id="createBtn" class="primary" style="width:100%">Yeni oda aç</button></div>
+    <div class="or">ya da arkadaşının verdiği kodla katıl</div>
+    <div class="row">
+      <input id="codeIn" type="text" maxlength="12" placeholder="Oda kodu" autocomplete="off" style="text-transform:uppercase">
+      <button id="joinBtn" style="flex:0 0 auto">Katıl</button>
+    </div>
+    <div id="lobbyErr"></div>
+  </div>
+</div>
+
+<div id="room" class="hidden">
+  <header>
+    <span>Oda kodu:</span><span class="code" id="codeShow"></span>
+    <button id="copyBtn">Linki kopyala</button>
+    <span class="status"><span class="dot wait" id="statusDot"></span><span id="statusText">Arkadaşın bekleniyor…</span></span>
+    <span class="spacer"></span>
+    <button id="leaveBtn" class="off">Çık</button>
+  </header>
+
+  <div id="stage">
+    <video id="screenVideo" autoplay playsinline></video>
+    <div id="placeholder"><b>Henüz kimse ekran paylaşmıyor</b><span>Aşağıdaki “Ekranı paylaş” düğmesine bas, dizinin açık olduğu sekmeyi seç<br>ve <b style="font-size:inherit">“Sekme sesini de paylaş”</b> kutusunu işaretle.</span></div>
+    <div id="stageLabel" class="hidden"></div>
+    <button id="fsBtn" class="hidden">⛶ Tam ekran</button>
+  </div>
+
+  <aside>
+    <div class="people" id="people"></div>
+    <details class="help">
+      <summary>💡 İpuçları</summary>
+      <ul style="padding-left:18px;margin:0">
+        <li>Kulaklık takın, yoksa dizinin sesi mikrofona geri gidip yankı yapar.</li>
+        <li>Paylaşırken Chrome’da <b>sekme</b> seçip “sekme sesini de paylaş”ı işaretle. Windows’ta “Tüm ekran” seçersen “sistem sesini paylaş” çıkar.</li>
+        <li>Netflix, Disney+, BluTV gibi sitelerde görüntü siyah çıkabilir. Chrome Ayarlar → Sistem → “Mümkün olduğunda grafik hızlandırmayı kullan”ı kapatıp Chrome’u yeniden başlatmak çoğu zaman çözer.</li>
+        <li>Sadece paylaşan kişi diziyi oynatır; diğeri buradan izler. Dizinin sesini paylaşan kendi bilgisayarından duyar.</li>
+      </ul>
+    </details>
+    <div id="chat"></div>
+    <form id="chatForm" autocomplete="off">
+      <input id="chatIn" type="text" placeholder="Mesaj yaz…" maxlength="500">
+      <button class="primary" type="submit">Gönder</button>
+    </form>
+  </aside>
+
+  <footer>
+    <button id="micBtn" class="on">🎤 Mikrofon açık</button>
+    <button id="shareBtn" class="primary">🖥️ Ekranı paylaş</button>
+    <label class="vol" style="margin-left:0">🎞️ Kalite
+      <select id="quality" style="background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 8px">
+        <option value="720">720p</option>
+        <option value="1080" selected>1080p (önerilen)</option>
+        <option value="1080-60">1080p 60 fps</option>
+        <option value="1440">1440p (çok iyi internet)</option>
+      </select></label>
+    <label class="vol">🔊 Arkadaşının sesi <input id="voiceVol" type="range" min="0" max="1" step="0.05" value="1"></label>
+    <label class="vol" style="margin-left:0">📺 Dizi sesi <input id="screenVol" type="range" min="0" max="1" step="0.05" value="1"></label>
+  </footer>
+</div>
+
+<audio id="remoteVoice" autoplay></audio>
+
+<script>/*PEERJS*/</script>
+<script>
+(() => {
+  const PREFIX = 'birlikte-izle-v1-';
+  const $ = id => document.getElementById(id);
+  const state = {
+    name: '', code: '', isHost: false,
+    peer: null, conn: null, friendName: '',
+    micStream: null, micOn: true, voiceCall: null,
+    screenStream: null, screenCallOut: null, screenCallIn: null,
+    retries: 0, leaving: false,
+  };
+
+  // ---- giriş ----
+  try { $('name').value = localStorage.getItem('bi-name') || ''; } catch (e) {}
+  const urlCode = new URLSearchParams(location.hash.slice(1)).get('oda');
+  if (urlCode) $('codeIn').value = urlCode.toUpperCase();
+
+  function randomCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let s = '';
+    const r = crypto.getRandomValues(new Uint8Array(6));
+    for (const b of r) s += chars[b % chars.length];
+    return s;
+  }
+  function lobbyErr(t) { $('lobbyErr').textContent = t; }
+  function getName() {
+    const n = $('name').value.trim();
+    if (!n) { lobbyErr('Önce adını yaz.'); $('name').focus(); return null; }
+    try { localStorage.setItem('bi-name', n); } catch (e) {}
+    return n;
+  }
+
+  $('createBtn').onclick = () => {
+    const n = getName(); if (!n) return;
+    start(n, randomCode(), true);
+  };
+  $('joinBtn').onclick = () => {
+    const n = getName(); if (!n) return;
+    const c = $('codeIn').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (c.length < 4) { lobbyErr('Oda kodunu yaz.'); return; }
+    start(n, c, false);
+  };
+  $('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') $('joinBtn').click(); });
+
+  async function start(name, code, isHost) {
+    lobbyErr('');
+    $('createBtn').disabled = $('joinBtn').disabled = true;
+    state.name = name; state.code = code; state.isHost = isHost;
+    try {
+      state.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000, channelCount: 1 }
+      });
+    } catch (e) {
+      state.micStream = null; state.micOn = false;
+    }
+    $('lobby').classList.add('hidden');
+    $('room').classList.remove('hidden');
+    $('codeShow').textContent = code;
+    history.replaceState(null, '', '#oda=' + code);
+    renderPeople(); updateMicBtn();
+    if (!state.micStream) sys('Mikrofona izin verilmedi. Arkadaşın seni duyamaz ama sen onu duyabilirsin. Tarayıcının adres çubuğundan mikrofon iznini açıp sayfayı yenileyebilirsin.');
+    setupMicMeter(state.micStream, 'me');
+    connectPeer();
+  }
+
+  // ---- bağlantı ----
+  function connectPeer() {
+    setStatus('wait', state.isHost ? 'Sunucuya bağlanılıyor…' : 'Odaya bağlanılıyor…');
+    const id = state.isHost ? PREFIX + state.code : undefined;
+    const q = new URLSearchParams(location.search);
+    const opts = { debug: 1 };
+    if (q.get('sunucu')) { const [h, p] = q.get('sunucu').split(':'); Object.assign(opts, { host: h, port: +(p || 443), path: '/', secure: q.get('guvenli') !== '0' }); }
+    const peer = new Peer(id, opts);
+    state.peer = peer;
+
+    peer.on('open', () => {
+      state.retries = 0;
+      if (state.isHost) {
+        setStatus('wait', 'Arkadaşın bekleniyor… Oda kodunu ona gönder.');
+        sys('Oda açıldı. Kodu (' + state.code + ') ya da linki arkadaşına gönder.');
+      } else {
+        dial();
+      }
+    });
+    peer.on('connection', conn => {
+      if (state.conn && state.conn.open) { conn.on('open', () => { conn.send({t: 'full'}); setTimeout(() => conn.close(), 500); }); return; }
+      setupConn(conn);
+    });
+    peer.on('call', call => {
+      const kind = call.metadata && call.metadata.kind;
+      if (kind === 'screen') {
+        if (state.screenCallIn) state.screenCallIn.close();
+        state.screenCallIn = call;
+        call.answer(undefined, { sdpTransform: sdpScreen });
+        call.on('stream', s => {
+          showRemoteScreen(s);
+          try { call.peerConnection.getReceivers().forEach(r => { if ('jitterBufferTarget' in r) r.jitterBufferTarget = 150; }); } catch (e) {}
+        });
+        call.on('close', () => { if (state.screenCallIn === call) hideRemoteScreen(); });
+      } else {
+        if (state.voiceCall) state.voiceCall.close();
+        state.voiceCall = call;
+        call.answer(state.micStream || undefined, { sdpTransform: sdpVoice });
+        wireVoice(call);
+      }
+    });
+    peer.on('disconnected', () => {
+      if (state.leaving) return;
+      setStatus('wait', 'Bağlantı koptu, yeniden deneniyor…');
+      setTimeout(() => { try { peer.reconnect(); } catch (e) {} }, 1500);
+    });
+    peer.on('error', err => {
+      if (state.leaving) return;
+      if (err.type === 'unavailable-id') {
+        // oda kodu hâlâ eski oturumda tutuluyor (ör. sayfa yenilendi). Biraz bekle, tekrar dene.
+        peer.destroy();
+        if (state.retries++ < 10) {
+          setStatus('wait', 'Oda hazırlanıyor, birkaç saniye…');
+          setTimeout(connectPeer, 3000);
+        } else {
+          setStatus('wait', 'Bu oda kodu başka biri tarafından kullanılıyor. Yeni oda aç.');
+        }
+      } else if (err.type === 'peer-unavailable') {
+        // oda sahibi henüz yok — bekle ve tekrar ara
+        setStatus('wait', 'Oda bulunamadı. Arkadaşın odayı açtı mı? Tekrar deneniyor…');
+        setTimeout(() => { if (!state.conn || !state.conn.open) dial(); }, 4000);
+      } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'socket-closed') {
+        setStatus('wait', 'İnternet ya da sunucu sorunu, yeniden deneniyor…');
+        peer.destroy();
+        setTimeout(connectPeer, 4000);
+      } else {
+        sys('Hata: ' + (err.type || err.message));
+      }
+    });
+  }
+
+  function dial() {
+    if (!state.peer || state.peer.destroyed || !state.peer.open) return;
+    const conn = state.peer.connect(PREFIX + state.code, { reliable: true, metadata: { name: state.name } });
+    setupConn(conn);
+  }
+
+  function setupConn(conn) {
+    if (state.conn && state.conn !== conn) { try { state.conn.close(); } catch (e) {} }
+    state.conn = conn;
+    conn.on('open', () => {
+      conn.send({ t: 'hello', name: state.name });
+      setStatus('ok', 'Bağlandı');
+      // Sesli aramayı bağlantıyı açan (katılan) taraf başlatır.
+      if (!state.isHost) startVoiceCall();
+      // Biz zaten paylaşıyorsak yeni gelene de gönder.
+      if (state.screenStream) sendScreen();
+    });
+    conn.on('data', onData);
+    conn.on('close', () => onFriendLeft(conn));
+    conn.on('error', () => onFriendLeft(conn));
+  }
+
+  function onFriendLeft(conn) {
+    if (state.conn !== conn) return;
+    state.conn = null;
+    if (state.friendName) sys(state.friendName + ' ayrıldı.');
+    state.friendName = '';
+    if (state.voiceCall) { state.voiceCall.close(); state.voiceCall = null; }
+    if (state.screenCallIn) { state.screenCallIn.close(); }
+    hideRemoteScreen();
+    if (state.screenCallOut) { state.screenCallOut.close(); state.screenCallOut = null; }
+    renderPeople();
+    if (state.leaving) return;
+    if (state.isHost) setStatus('wait', 'Arkadaşın bekleniyor…');
+    else { setStatus('wait', 'Bağlantı koptu, yeniden bağlanılıyor…'); setTimeout(() => { if (!state.conn) dial(); }, 2000); }
+  }
+
+  function onData(d) {
+    if (!d || typeof d !== 'object') return;
+    if (d.t === 'hello') {
+      const first = !state.friendName;
+      state.friendName = String(d.name || 'Arkadaşın').slice(0, 20);
+      if (first) sys(state.friendName + ' odaya katıldı. 🎉');
+      renderPeople();
+    } else if (d.t === 'chat') {
+      addMsg(state.friendName || 'Arkadaşın', String(d.text || '').slice(0, 500), false);
+    } else if (d.t === 'screen-stop') {
+      hideRemoteScreen();
+    } else if (d.t === 'mic') {
+      state.friendMic = !!d.on; renderPeople();
+    } else if (d.t === 'full') {
+      sys('Bu oda dolu (en fazla 2 kişi).');
+    }
+  }
+
+  // ---- ses ----
+  function startVoiceCall() {
+    if (state.voiceCall) state.voiceCall.close();
+    // Mikrofon yoksa bile karşı tarafı duyabilmek için boş bir ses akışı gönder.
+    const stream = state.micStream || silentStream();
+    const call = state.peer.call(PREFIX + state.code, stream, { metadata: { kind: 'voice' }, sdpTransform: sdpVoice });
+    state.voiceCall = call;
+    wireVoice(call);
+  }
+  function silentStream() {
+    const ctx = getCtx();
+    const dst = ctx.createMediaStreamDestination();
+    return dst.stream;
+  }
+  function wireVoice(call) {
+    call.on('stream', s => {
+      const a = $('remoteVoice');
+      a.srcObject = s;
+      a.volume = +$('voiceVol').value;
+      a.play().catch(() => sys('Sesi duymak için sayfada herhangi bir yere tıkla.'));
+      setupMicMeter(s, 'friend');
+    });
+  }
+  let audioCtx;
+  function getCtx() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); return audioCtx; }
+  document.addEventListener('click', () => { if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); $('remoteVoice').play().catch(() => {}); });
+  const meters = {};
+  function setupMicMeter(stream, who) {
+    if (!stream || !stream.getAudioTracks().length) return;
+    try {
+      const ctx = getCtx();
+      const src = ctx.createMediaStreamSource(stream);
+      const an = ctx.createAnalyser(); an.fftSize = 512;
+      src.connect(an);
+      meters[who] = an;
+    } catch (e) {}
+  }
+  const buf = new Uint8Array(512);
+  setInterval(() => {
+    for (const who of ['me', 'friend']) {
+      const el = document.querySelector('.avatar[data-who="' + who + '"]');
+      const an = meters[who];
+      if (!el || !an) continue;
+      an.getByteTimeDomainData(buf);
+      let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+      const live = who === 'me' ? state.micOn : true;
+      el.classList.toggle('talking', live && peak > 10);
+    }
+  }, 120);
+
+  $('micBtn').onclick = () => {
+    if (!state.micStream) { sys('Mikrofon izni yok. Adres çubuğundaki kilit simgesinden mikrofonu açıp sayfayı yenile.'); return; }
+    state.micOn = !state.micOn;
+    state.micStream.getAudioTracks().forEach(t => t.enabled = state.micOn);
+    updateMicBtn();
+    if (state.conn && state.conn.open) state.conn.send({ t: 'mic', on: state.micOn });
+  };
+  function updateMicBtn() {
+    const b = $('micBtn');
+    b.textContent = state.micOn ? '🎤 Mikrofon açık' : '🔇 Mikrofon kapalı';
+    b.className = state.micOn ? 'on' : 'off';
+    renderPeople();
+  }
+  $('voiceVol').oninput = e => { $('remoteVoice').volume = +e.target.value; };
+  $('screenVol').oninput = e => { $('screenVideo').volume = +e.target.value; };
+
+  // ---- ekran paylaşımı ----
+  $('shareBtn').onclick = async () => {
+    if (state.screenStream) { stopShare(); return; }
+    if (!navigator.mediaDevices.getDisplayMedia) { sys('Bu tarayıcı ekran paylaşımını desteklemiyor. Bilgisayarda Chrome ya da Edge kullan.'); return; }
+    try {
+      const s = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: Q().fps, max: Q().fps }, width: { ideal: Q().w }, height: { ideal: Q().h } },
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false, sampleRate: 48000, channelCount: 2 },
+        systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'include',
+      });
+      const v = s.getVideoTracks()[0];
+      if (v && 'contentHint' in v) v.contentHint = 'motion';
+      s.getAudioTracks().forEach(a => { if ('contentHint' in a) a.contentHint = 'music'; });
+      state.screenStream = s;
+      v.addEventListener('ended', stopShare);
+      if (!s.getAudioTracks().length) sys('Uyarı: Ses paylaşılmadı. Dizinin sesi de gitsin istiyorsan paylaşırken “sekme sesini paylaş” kutusunu işaretle.');
+      showLocalScreen(s);
+      $('shareBtn').textContent = '⏹️ Paylaşımı durdur';
+      $('shareBtn').className = 'off';
+      sendScreen();
+    } catch (e) {
+      if (e && e.name !== 'NotAllowedError') sys('Ekran paylaşılamadı: ' + e.message);
+    }
+  };
+  // ---- kalite ----
+  const QUAL = {
+    '720':     { w: 1280, h: 720,  fps: 30, kbps: 4000 },
+    '1080':    { w: 1920, h: 1080, fps: 30, kbps: 8000 },
+    '1080-60': { w: 1920, h: 1080, fps: 60, kbps: 12000 },
+    '1440':    { w: 2560, h: 1440, fps: 30, kbps: 14000 },
+  };
+  function Q() { return QUAL[$('quality').value] || QUAL['1080']; }
+  try { const sq = localStorage.getItem('bi-quality'); if (sq && QUAL[sq]) $('quality').value = sq; } catch (e) {}
+  $('quality').onchange = async () => {
+    try { localStorage.setItem('bi-quality', $('quality').value); } catch (e) {}
+    if (!state.screenStream) return;
+    const v = state.screenStream.getVideoTracks()[0];
+    try { await v.applyConstraints({ frameRate: { ideal: Q().fps, max: Q().fps }, width: { ideal: Q().w }, height: { ideal: Q().h } }); } catch (e) {}
+    sendScreen();
+    sys('Kalite değişti: ' + $('quality').selectedOptions[0].textContent);
+  };
+  // Opus ses ayarları: SDP içindeki opus satırına parametre ekler.
+  function tuneOpus(sdp, params) {
+    const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
+    if (!m) return sdp;
+    const pt = m[1];
+    const re = new RegExp('a=fmtp:' + pt + ' ([^\\r\\n]*)');
+    const add = cur => {
+      const kv = {};
+      cur.split(';').forEach(x => { const [k, v] = x.split('='); if (k) kv[k.trim()] = v; });
+      Object.assign(kv, params);
+      return Object.entries(kv).map(([k, v]) => k + '=' + v).join(';');
+    };
+    if (re.test(sdp)) return sdp.replace(re, (all, cur) => 'a=fmtp:' + pt + ' ' + add(cur));
+    return sdp.replace(m[0], m[0] + '\r\na=fmtp:' + pt + ' ' + add(''));
+  }
+  // Görüntü için bant genişliği sınırını yükselt.
+  function videoBandwidth(sdp, kbps) {
+    return sdp.replace(/(m=video[^\r\n]*\r\nc=[^\r\n]*\r\n)(b=AS:\d+\r\n)?/g, '$1b=AS:' + kbps + '\r\n');
+  }
+  function sdpVoice(sdp) {
+    return tuneOpus(sdp, { useinbandfec: 1, usedtx: 0, maxaveragebitrate: 128000, maxplaybackrate: 48000 });
+  }
+  function sdpScreen(sdp) {
+    sdp = tuneOpus(sdp, { stereo: 1, 'sprop-stereo': 1, useinbandfec: 1, usedtx: 0, maxaveragebitrate: 510000, maxplaybackrate: 48000, cbr: 0 });
+    return videoBandwidth(sdp, Q().kbps + 1000);
+  }
+  function sendScreen() {
+    if (!state.screenStream || !state.conn || !state.conn.open) return;
+    if (state.screenCallOut) state.screenCallOut.close();
+    const call = state.peer.call(state.conn.peer, state.screenStream, { metadata: { kind: 'screen' }, sdpTransform: sdpScreen });
+    state.screenCallOut = call;
+    // Yüksek kalite için bit hızını artır.
+    const boost = () => {
+      const pc = call.peerConnection; if (!pc) return;
+      pc.getSenders().forEach(sn => {
+        if (!sn.track || sn.track.kind !== 'video') return;
+        const p = sn.getParameters(); if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+        p.encodings[0].maxBitrate = Q().kbps * 1000;
+        p.encodings[0].maxFramerate = Q().fps;
+        p.encodings[0].scaleResolutionDownBy = 1;
+        p.degradationPreference = 'maintain-resolution';
+        sn.setParameters(p).catch(() => {});
+      });
+    };
+    call.peerConnection && call.peerConnection.addEventListener('connectionstatechange', () => { if (call.peerConnection.connectionState === 'connected') boost(); });
+    setTimeout(boost, 1500); setTimeout(boost, 5000);
+  }
+  function stopShare() {
+    if (!state.screenStream) return;
+    state.screenStream.getTracks().forEach(t => t.stop());
+    state.screenStream = null;
+    if (state.screenCallOut) { state.screenCallOut.close(); state.screenCallOut = null; }
+    if (state.conn && state.conn.open) state.conn.send({ t: 'screen-stop' });
+    $('shareBtn').textContent = '🖥️ Ekranı paylaş';
+    $('shareBtn').className = 'primary';
+    clearStage();
+  }
+  function showLocalScreen(s) {
+    const v = $('screenVideo');
+    v.srcObject = s; v.muted = true;
+    $('placeholder').classList.add('hidden');
+    $('stageLabel').textContent = 'Senin ekranın paylaşılıyor';
+    $('stageLabel').classList.remove('hidden');
+    $('fsBtn').classList.add('hidden');
+  }
+  function showRemoteScreen(s) {
+    if (state.screenStream) stopShare(); // aynı anda tek paylaşım
+    const v = $('screenVideo');
+    v.srcObject = s; v.muted = false; v.volume = +$('screenVol').value;
+    v.play().catch(() => sys('Görüntüyü başlatmak için sayfaya bir kez tıkla.'));
+    $('placeholder').classList.add('hidden');
+    $('stageLabel').textContent = (state.friendName || 'Arkadaşın') + ' ekranını paylaşıyor';
+    $('stageLabel').classList.remove('hidden');
+    $('fsBtn').classList.remove('hidden');
+  }
+  function hideRemoteScreen() {
+    state.screenCallIn = null;
+    if (!state.screenStream) clearStage();
+  }
+  function clearStage() {
+    $('screenVideo').srcObject = null;
+    $('placeholder').classList.remove('hidden');
+    $('stageLabel').classList.add('hidden');
+    $('fsBtn').classList.add('hidden');
+  }
+  $('fsBtn').onclick = () => { const st = $('stage'); (st.requestFullscreen || st.webkitRequestFullscreen).call(st); };
+  $('screenVideo').ondblclick = () => { if ($('screenVideo').srcObject && !state.screenStream) $('fsBtn').click(); };
+
+  // ---- sohbet ----
+  $('chatForm').onsubmit = e => {
+    e.preventDefault();
+    const t = $('chatIn').value.trim(); if (!t) return;
+    if (!state.conn || !state.conn.open) { sys('Arkadaşın henüz bağlı değil.'); return; }
+    state.conn.send({ t: 'chat', text: t });
+    addMsg(state.name, t, true);
+    $('chatIn').value = '';
+  };
+  function addMsg(who, text, me) {
+    const d = document.createElement('div'); d.className = 'msg' + (me ? ' me' : '');
+    const w = document.createElement('div'); w.className = 'who'; w.textContent = who;
+    const t = document.createElement('div'); t.textContent = text;
+    d.append(w, t); $('chat').append(d); $('chat').scrollTop = 1e9;
+  }
+  function sys(text) {
+    const d = document.createElement('div'); d.className = 'msg sys'; d.textContent = text;
+    $('chat').append(d); $('chat').scrollTop = 1e9;
+  }
+
+  // ---- arayüz ----
+  function setStatus(kind, text) { $('statusDot').className = 'dot ' + kind; $('statusText').textContent = text; }
+  function renderPeople() {
+    const p = $('people'); p.textContent = '';
+    const add = (who, name, tag) => {
+      const r = document.createElement('div'); r.className = 'person';
+      const a = document.createElement('div'); a.className = 'avatar'; a.dataset.who = who; a.textContent = (name[0] || '?').toUpperCase();
+      const n = document.createElement('div'); n.className = 'nm'; n.textContent = name;
+      const t = document.createElement('div'); t.className = 'tag'; t.textContent = tag;
+      r.append(a, n, t); p.append(r);
+    };
+    add('me', state.name + ' (sen)', state.micOn ? '🎤' : '🔇');
+    if (state.friendName) add('friend', state.friendName, state.friendMic === false ? '🔇' : '🎤');
+    else { const w = document.createElement('div'); w.className = 'tag'; w.textContent = 'Arkadaşın henüz gelmedi'; p.append(w); }
+  }
+  $('copyBtn').onclick = async () => {
+    const isFile = location.protocol === 'file:';
+    const text = isFile ? state.code : location.href.split('#')[0] + '#oda=' + state.code;
+    try { await navigator.clipboard.writeText(text); $('copyBtn').textContent = 'Kopyalandı ✓'; }
+    catch (e) { prompt('Bunu kopyala:', text); }
+    setTimeout(() => $('copyBtn').textContent = isFile ? 'Kodu kopyala' : 'Linki kopyala', 1500);
+  };
+  if (location.protocol === 'file:') $('copyBtn').textContent = 'Kodu kopyala';
+  $('leaveBtn').onclick = () => {
+    state.leaving = true;
+    stopShare();
+    if (state.micStream) state.micStream.getTracks().forEach(t => t.stop());
+    if (state.peer) state.peer.destroy();
+    history.replaceState(null, '', location.pathname);
+    location.reload();
+  };
+  window.addEventListener('beforeunload', () => { state.leaving = true; if (state.peer) state.peer.destroy(); });
+})();
+</script>
+</body>
+</html>
