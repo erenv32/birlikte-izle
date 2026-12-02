@@ -64,8 +64,9 @@ details.help li{margin-bottom:6px}
 @media (max-width:820px){
   #room{grid-template-columns:1fr;grid-template-rows:auto minmax(220px,45vh) auto 1fr;height:auto;min-height:100%}
   header{grid-column:1}
-  footer{grid-column:1}
-  aside{border-left:0;border-top:1px solid var(--border);min-height:320px}
+  footer{grid-column:1;grid-row:3}
+  footer .vol{margin-left:0}
+  aside{grid-row:4;border-left:0;border-top:1px solid var(--border);min-height:320px}
 }
 </style>
 </head>
@@ -101,6 +102,7 @@ details.help li{margin-bottom:6px}
     <div id="placeholder"><b>Henüz kimse ekran paylaşmıyor</b><span>Aşağıdaki “Ekranı paylaş” düğmesine bas, dizinin açık olduğu sekmeyi seç<br>ve <b style="font-size:inherit">“Sekme sesini de paylaş”</b> kutusunu işaretle.</span></div>
     <div id="stageLabel" class="hidden"></div>
     <button id="fsBtn" class="hidden">⛶ Tam ekran</button>
+    <div id="netInfo" style="position:absolute;left:12px;bottom:10px;background:#000a;padding:3px 8px;border-radius:6px;font-size:12px;color:#ccc"></div>
   </div>
 
   <aside>
@@ -111,7 +113,9 @@ details.help li{margin-bottom:6px}
         <li>Kulaklık takın, yoksa dizinin sesi mikrofona geri gidip yankı yapar.</li>
         <li>Paylaşırken Chrome’da <b>sekme</b> seçip “sekme sesini de paylaş”ı işaretle. Windows’ta “Tüm ekran” seçersen “sistem sesini paylaş” çıkar.</li>
         <li>Netflix, Disney+, BluTV gibi sitelerde görüntü siyah çıkabilir. Chrome Ayarlar → Sistem → “Mümkün olduğunda grafik hızlandırmayı kullan”ı kapatıp Chrome’u yeniden başlatmak çoğu zaman çözer.</li>
-        <li>Sadece paylaşan kişi diziyi oynatır; diğeri buradan izler. Dizinin sesini paylaşan kendi bilgisayarından duyar.</li>
+        <li>Sadece paylaşan kişi diziyi oynatır; diğeri buradan izler. <b>Sekme</b> paylaşırsan dizinin sesini sen de bu sayfadan duyarsın (Dizi sesi kaydırıcısı).</li>
+        <li>Windows sesleri kısıyorsa: Denetim Masası → Ses → İletişim sekmesi → “Hiçbir şey yapma”.</li>
+        <li>Görüntü donuyorsa Kalite’yi 720p yap. Sol alttaki bilgi “aracı sunucu” diyorsa bağlantı dolaylı gidiyor demektir.</li>
       </ul>
     </details>
     <div id="chat"></div>
@@ -129,7 +133,7 @@ details.help li{margin-bottom:6px}
         <option value="720">720p</option>
         <option value="1080" selected>1080p (önerilen)</option>
         <option value="1080-60">1080p 60 fps</option>
-        <option value="1440">1440p (çok iyi internet)</option>
+        <option value="1440">1440p (çok hızlı internet)</option>
       </select></label>
     <label class="vol">🔊 Arkadaşının sesi <input id="voiceVol" type="range" min="0" max="1" step="0.05" value="1"></label>
     <label class="vol" style="margin-left:0">📺 Dizi sesi <input id="screenVol" type="range" min="0" max="1" step="0.05" value="1"></label>
@@ -137,6 +141,7 @@ details.help li{margin-bottom:6px}
 </div>
 
 <audio id="remoteVoice" autoplay></audio>
+<audio id="localMonitor" autoplay></audio>
 
 <script>/*PEERJS*/</script>
 <script>
@@ -187,20 +192,16 @@ details.help li{margin-bottom:6px}
     lobbyErr('');
     $('createBtn').disabled = $('joinBtn').disabled = true;
     state.name = name; state.code = code; state.isHost = isHost;
-    try {
-      state.micStream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000, channelCount: 1 }
-      });
-    } catch (e) {
-      state.micStream = null; state.micOn = false;
-    }
+    try { getCtx().resume(); } catch (e) {} // kullanıcı tıklamasıyla ses motorunu başlat (telefonlar için gerekli)
+    const micErr = await acquireMic();
     $('lobby').classList.add('hidden');
     $('room').classList.remove('hidden');
     $('codeShow').textContent = code;
     history.replaceState(null, '', '#oda=' + code);
     renderPeople(); updateMicBtn();
-    if (!state.micStream) sys('Mikrofona izin verilmedi. Arkadaşın seni duyamaz ama sen onu duyabilirsin. Tarayıcının adres çubuğundan mikrofon iznini açıp sayfayı yenileyebilirsin.');
-    setupMicMeter(state.micStream, 'me');
+    if (micErr) sys(micErr);
+    if (inAppBrowser()) sys('⚠️ Bu sayfayı bir uygulamanın içinden (WhatsApp, Instagram, Telegram…) açmışsın gibi görünüyor. Bu tarayıcılar mikrofona izin vermiyor. Sağ üstteki menüden “Tarayıcıda aç” / “Chrome’da aç” / “Safari’de aç” de.');
+    if (isMobile()) { $('shareBtn').classList.add('hidden'); $('quality').parentElement.classList.add('hidden'); $('placeholder').innerHTML = '<b>Arkadaşın ekranını paylaşınca burada görünecek</b><span>Telefondan ekran paylaşılamıyor, sadece izlenebilir.</span>'; }
     connectPeer();
   }
 
@@ -236,6 +237,7 @@ details.help li{margin-bottom:6px}
         call.on('stream', s => {
           showRemoteScreen(s);
           try { call.peerConnection.getReceivers().forEach(r => { if ('jitterBufferTarget' in r) r.jitterBufferTarget = 150; }); } catch (e) {}
+          watchStats(call);
         });
         call.on('close', () => { if (state.screenCallIn === call) hideRemoteScreen(); });
       } else {
@@ -330,12 +332,73 @@ details.help li{margin-bottom:6px}
     }
   }
 
+  // ---- mikrofon ----
+  function isMobile() { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function inAppBrowser() { return /Instagram|FBAN|FBAV|FB_IAB|Line\/|Twitter|TikTok|Snapchat|WhatsApp|Telegram|; wv\)/i.test(navigator.userAgent); }
+  async function acquireMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      state.micOn = false;
+      return 'Bu tarayıcı mikrofonu desteklemiyor. Telefonda Chrome (Android) ya da Safari (iPhone) ile aç.';
+    }
+    try {
+      const raw = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+      });
+      state.rawMic = raw;
+      state.micStream = buildGate(raw);
+      state.micOn = true;
+      setupMicMeter(raw, 'me');
+      return null;
+    } catch (e) {
+      state.micStream = null; state.micOn = false;
+      const n = e && e.name;
+      if (n === 'NotAllowedError' || n === 'SecurityError') return '🎤 Mikrofon izni verilmedi. Adres çubuğundaki kilit/ayar simgesinden mikrofona izin ver, sonra aşağıdaki “Mikrofonu aç” düğmesine bas. iPhone’da: Ayarlar → Safari → Mikrofon → İzin Ver.';
+      if (n === 'NotFoundError') return '🎤 Mikrofon bulunamadı. Kulaklık/mikrofon takılı mı?';
+      if (n === 'NotReadableError') return '🎤 Mikrofon başka bir uygulama tarafından kullanılıyor (arama, WhatsApp, Zoom…). Onu kapatıp “Mikrofonu aç”a bas.';
+      return '🎤 Mikrofon açılamadı (' + (n || e) + '). “Mikrofonu aç” düğmesiyle tekrar dene.';
+    }
+  }
+  // Gürültü kapısı: konuşmuyorken mikrofonu tamamen sessize alır, böylece arkadaki sürekli “şşş” sesi gitmez.
+  function buildGate(raw) {
+    try {
+      const ctx = getCtx();
+      const src = ctx.createMediaStreamSource(raw);
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 90;
+      const an = ctx.createAnalyser(); an.fftSize = 1024;
+      const gain = ctx.createGain(); gain.gain.value = 0;
+      const dst = ctx.createMediaStreamDestination();
+      src.connect(hp); hp.connect(an); hp.connect(gain); gain.connect(dst);
+      const data = new Float32Array(an.fftSize);
+      let open = false, lastLoud = 0, floor = 0.003;
+      state.gateTimer && clearInterval(state.gateTimer);
+      state.gateTimer = setInterval(() => {
+        an.getFloatTimeDomainData(data);
+        let sum = 0; for (const v of data) sum += v * v;
+        const rms = Math.sqrt(sum / data.length);
+        // Ortam gürültüsünü yavaşça öğren, eşik onun biraz üstünde olsun.
+        if (!open) floor = floor * 0.98 + Math.min(rms, 0.05) * 0.02;
+        const thr = Math.max(0.006, floor * 2.2) * (state.gateLevel || 1);
+        const now = performance.now();
+        if (rms > thr) lastLoud = now;
+        const shouldOpen = state.gateEnabled === false || now - lastLoud < 350;
+        if (shouldOpen !== open) {
+          open = shouldOpen;
+          gain.gain.setTargetAtTime(open ? 1 : 0, ctx.currentTime, open ? 0.01 : 0.08);
+        }
+      }, 20);
+      return dst.stream;
+    } catch (e) {
+      return raw;
+    }
+  }
+
   // ---- ses ----
   function startVoiceCall() {
     if (state.voiceCall) state.voiceCall.close();
     // Mikrofon yoksa bile karşı tarafı duyabilmek için boş bir ses akışı gönder.
     const stream = state.micStream || silentStream();
-    const call = state.peer.call(PREFIX + state.code, stream, { metadata: { kind: 'voice' }, sdpTransform: sdpVoice });
+    const target = state.conn && state.conn.peer || PREFIX + state.code;
+    const call = state.peer.call(target, stream, { metadata: { kind: 'voice' }, sdpTransform: sdpVoice });
     state.voiceCall = call;
     wireVoice(call);
   }
@@ -380,21 +443,29 @@ details.help li{margin-bottom:6px}
     }
   }, 120);
 
-  $('micBtn').onclick = () => {
-    if (!state.micStream) { sys('Mikrofon izni yok. Adres çubuğundaki kilit simgesinden mikrofonu açıp sayfayı yenile.'); return; }
+  $('micBtn').onclick = async () => {
+    if (!state.micStream) {
+      getCtx().resume && getCtx().resume();
+      const err = await acquireMic();
+      if (err) { sys(err); return; }
+      sys('🎤 Mikrofon açıldı.');
+      updateMicBtn();
+      if (state.conn && state.conn.open) { startVoiceCall(); state.conn.send({ t: 'mic', on: true }); }
+      return;
+    }
     state.micOn = !state.micOn;
-    state.micStream.getAudioTracks().forEach(t => t.enabled = state.micOn);
+    state.rawMic.getAudioTracks().forEach(t => t.enabled = state.micOn);
     updateMicBtn();
     if (state.conn && state.conn.open) state.conn.send({ t: 'mic', on: state.micOn });
   };
   function updateMicBtn() {
     const b = $('micBtn');
-    b.textContent = state.micOn ? '🎤 Mikrofon açık' : '🔇 Mikrofon kapalı';
+    b.textContent = !state.micStream ? '🎤 Mikrofonu aç' : state.micOn ? '🎤 Mikrofon açık' : '🔇 Mikrofon kapalı';
     b.className = state.micOn ? 'on' : 'off';
     renderPeople();
   }
   $('voiceVol').oninput = e => { $('remoteVoice').volume = +e.target.value; };
-  $('screenVol').oninput = e => { $('screenVideo').volume = +e.target.value; };
+  $('screenVol').oninput = e => { $('screenVideo').volume = +e.target.value; $('localMonitor').volume = +e.target.value; };
 
   // ---- ekran paylaşımı ----
   $('shareBtn').onclick = async () => {
@@ -403,7 +474,7 @@ details.help li{margin-bottom:6px}
     try {
       const s = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: Q().fps, max: Q().fps }, width: { ideal: Q().w }, height: { ideal: Q().h } },
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false, sampleRate: 48000, channelCount: 2 },
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: true, sampleRate: 48000, channelCount: 2 },
         systemAudio: 'include', selfBrowserSurface: 'exclude', surfaceSwitching: 'include',
       });
       const v = s.getVideoTracks()[0];
@@ -413,6 +484,7 @@ details.help li{margin-bottom:6px}
       v.addEventListener('ended', stopShare);
       if (!s.getAudioTracks().length) sys('Uyarı: Ses paylaşılmadı. Dizinin sesi de gitsin istiyorsan paylaşırken “sekme sesini paylaş” kutusunu işaretle.');
       showLocalScreen(s);
+      setupLocalMonitor(s);
       $('shareBtn').textContent = '⏹️ Paylaşımı durdur';
       $('shareBtn').className = 'off';
       sendScreen();
@@ -422,10 +494,10 @@ details.help li{margin-bottom:6px}
   };
   // ---- kalite ----
   const QUAL = {
-    '720':     { w: 1280, h: 720,  fps: 30, kbps: 4000 },
-    '1080':    { w: 1920, h: 1080, fps: 30, kbps: 8000 },
-    '1080-60': { w: 1920, h: 1080, fps: 60, kbps: 12000 },
-    '1440':    { w: 2560, h: 1440, fps: 30, kbps: 14000 },
+    '720':     { w: 1280, h: 720,  fps: 30, kbps: 2500 },
+    '1080':    { w: 1920, h: 1080, fps: 30, kbps: 4500 },
+    '1080-60': { w: 1920, h: 1080, fps: 60, kbps: 7000 },
+    '1440':    { w: 2560, h: 1440, fps: 30, kbps: 9000 },
   };
   function Q() { return QUAL[$('quality').value] || QUAL['1080']; }
   try { const sq = localStorage.getItem('bi-quality'); if (sq && QUAL[sq]) $('quality').value = sq; } catch (e) {}
@@ -456,12 +528,25 @@ details.help li{margin-bottom:6px}
   function videoBandwidth(sdp, kbps) {
     return sdp.replace(/(m=video[^\r\n]*\r\nc=[^\r\n]*\r\n)(b=AS:\d+\r\n)?/g, '$1b=AS:' + kbps + '\r\n');
   }
+  // H.264 çoğu bilgisayarda ekran kartıyla kodlanır: daha az işlemci, daha az donma.
+  function preferH264(sdp) {
+    const lines = sdp.split('\r\n');
+    const mi = lines.findIndex(l => l.startsWith('m=video'));
+    if (mi < 0) return sdp;
+    const h264 = lines.filter(l => /^a=rtpmap:\d+ H264\/90000/i.test(l)).map(l => l.match(/^a=rtpmap:(\d+)/)[1]);
+    if (!h264.length) return sdp;
+    const parts = lines[mi].split(' ');
+    const head = parts.slice(0, 3), pts = parts.slice(3);
+    const first = pts.filter(p => h264.includes(p)), rest = pts.filter(p => !h264.includes(p));
+    lines[mi] = head.concat(first, rest).join(' ');
+    return lines.join('\r\n');
+  }
   function sdpVoice(sdp) {
-    return tuneOpus(sdp, { useinbandfec: 1, usedtx: 0, maxaveragebitrate: 128000, maxplaybackrate: 48000 });
+    return tuneOpus(sdp, { useinbandfec: 1, usedtx: 1, maxaveragebitrate: 64000, maxplaybackrate: 48000 });
   }
   function sdpScreen(sdp) {
     sdp = tuneOpus(sdp, { stereo: 1, 'sprop-stereo': 1, useinbandfec: 1, usedtx: 0, maxaveragebitrate: 510000, maxplaybackrate: 48000, cbr: 0 });
-    return videoBandwidth(sdp, Q().kbps + 1000);
+    return preferH264(videoBandwidth(sdp, Q().kbps + 500));
   }
   function sendScreen() {
     if (!state.screenStream || !state.conn || !state.conn.open) return;
@@ -477,15 +562,29 @@ details.help li{margin-bottom:6px}
         p.encodings[0].maxBitrate = Q().kbps * 1000;
         p.encodings[0].maxFramerate = Q().fps;
         p.encodings[0].scaleResolutionDownBy = 1;
-        p.degradationPreference = 'maintain-resolution';
+        p.degradationPreference = 'balanced';
         sn.setParameters(p).catch(() => {});
       });
     };
     call.peerConnection && call.peerConnection.addEventListener('connectionstatechange', () => { if (call.peerConnection.connectionState === 'connected') boost(); });
     setTimeout(boost, 1500); setTimeout(boost, 5000);
   }
+  // Paylaşılan sekmenin sesi Chrome tarafından kısılır; paylaşan kişi onu buradan duyar (Dizi sesi kaydırıcısıyla).
+  function setupLocalMonitor(s) {
+    const a = s.getAudioTracks()[0];
+    const mon = $('localMonitor');
+    if (!a) return;
+    const st = a.getSettings ? a.getSettings() : {};
+    const surf = (s.getVideoTracks()[0].getSettings() || {}).displaySurface;
+    if (surf === 'browser' && st.suppressLocalAudioPlayback !== false) {
+      mon.srcObject = new MediaStream([a]);
+      mon.volume = +$('screenVol').value;
+      mon.play().catch(() => {});
+    }
+  }
   function stopShare() {
     if (!state.screenStream) return;
+    $('localMonitor').srcObject = null;
     state.screenStream.getTracks().forEach(t => t.stop());
     state.screenStream = null;
     if (state.screenCallOut) { state.screenCallOut.close(); state.screenCallOut = null; }
@@ -511,6 +610,32 @@ details.help li{margin-bottom:6px}
     $('stageLabel').textContent = (state.friendName || 'Arkadaşın') + ' ekranını paylaşıyor';
     $('stageLabel').classList.remove('hidden');
     $('fsBtn').classList.remove('hidden');
+  }
+  // Alıcı tarafında bağlantı bilgisini göster: sorun olursa nedenini anlamak için.
+  function watchStats(call) {
+    clearInterval(state.statsTimer);
+    let last = null;
+    state.statsTimer = setInterval(async () => {
+      const pc = call.peerConnection;
+      if (!pc || state.screenCallIn !== call) { clearInterval(state.statsTimer); $('netInfo').textContent = ''; return; }
+      const r = await pc.getStats();
+      let v = null, pair = null, local = null, codec = '';
+      r.forEach(x => {
+        if (x.type === 'inbound-rtp' && x.kind === 'video') v = x;
+        if (x.type === 'candidate-pair' && x.nominated && x.state === 'succeeded') pair = x;
+      });
+      if (pair) local = r.get(pair.localCandidateId);
+      if (v && v.codecId && r.get(v.codecId)) codec = r.get(v.codecId).mimeType.split('/')[1];
+      if (!v) return;
+      const now = { t: v.timestamp, b: v.bytesReceived, lost: v.packetsLost || 0, got: v.packetsReceived || 0 };
+      if (last) {
+        const mbps = ((now.b - last.b) * 8 / ((now.t - last.t) / 1000) / 1e6).toFixed(1);
+        const lossPct = (now.got - last.got) > 0 ? Math.round(100 * (now.lost - last.lost) / (now.got - last.got + now.lost - last.lost)) : 0;
+        const relay = local && local.candidateType === 'relay';
+        $('netInfo').textContent = (v.frameWidth ? v.frameWidth + 'x' + v.frameHeight + ' · ' : '') + Math.round(v.framesPerSecond || 0) + ' fps · ' + mbps + ' Mbps · kayıp %' + Math.max(0, lossPct) + ' · ' + (relay ? 'aracı sunucu' : 'doğrudan') + (codec ? ' · ' + codec : '');
+      }
+      last = now;
+    }, 2000);
   }
   function hideRemoteScreen() {
     state.screenCallIn = null;
